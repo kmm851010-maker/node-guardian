@@ -12,6 +12,7 @@ export async function GET() {
     latest: LATEST_VERSION,
     minimum: MINIMUM_VERSION,
     apk_url: APK_URL,
-    message: '',
+    message: '링크파이 서비스가 종료되었습니다. Pi Desktop의 SoloHost에서 LinkPi-NODE를 이용해 주세요.',
+    shutdown: true,
   })
 }

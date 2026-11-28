@@ -3,6 +3,8 @@ import threading
 import pystray
 from PIL import Image, ImageDraw
 
+from src.shutdown_notice import show_shutdown_notice
+
 
 def _make_icon(color: str) -> Image.Image:
     """트레이 아이콘 이미지 생성 (원형)"""
@@ -37,9 +39,7 @@ class TrayIcon:
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("상태: 확인 중", self._noop, enabled=False),
                 pystray.Menu.SEPARATOR,
-                pystray.MenuItem("📱 앱 연동 코드", self._show_pair_code),
-                pystray.MenuItem("📖 사용법", self._show_guide),
-                pystray.MenuItem("⚙️ 설정 다시 열기", self._open_settings),
+                pystray.MenuItem("서비스 종료 안내 보기", self._show_shutdown_notice),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("🧹 메모리 최적화 지금 실행", self._run_memory_optimize),
                 pystray.MenuItem(
@@ -79,8 +79,8 @@ class TrayIcon:
         if self._on_toggle_memory_optimize:
             self._on_toggle_memory_optimize()
 
-    def _show_pair_code(self):
-        threading.Thread(target=self._show_pair_code_thread, daemon=True).start()
+    def _show_shutdown_notice(self):
+        threading.Thread(target=show_shutdown_notice, daemon=True).start()
 
     def _show_guide(self):
         from src.setup_wizard import show_guide_dialog
@@ -92,21 +92,6 @@ class TrayIcon:
     def _open_settings_thread(self):
         from src.setup_wizard import run_setup_wizard
         run_setup_wizard()
-
-    def _show_pair_code_thread(self):
-        import ctypes
-        from src.notifier.pilink import generate_pair_code
-        from src.setup_wizard import show_pair_code_dialog
-        code = generate_pair_code()
-        if code:
-            show_pair_code_dialog(code)
-        else:
-            ctypes.windll.user32.MessageBoxW(
-                0,
-                "연동 코드 생성에 실패했습니다.\n설정(.env)에 PILINK_PI_UID가 입력되어 있는지 확인하세요.",
-                "오류",
-                0x10,
-            )
 
     def _quit(self):
         self._on_quit()
@@ -130,9 +115,7 @@ class TrayIcon:
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(label, self._noop, enabled=False),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("📱 앱 연동 코드", self._show_pair_code),
-            pystray.MenuItem("📖 사용법", self._show_guide),
-            pystray.MenuItem("⚙️ 설정 다시 열기", self._open_settings),
+            pystray.MenuItem("서비스 종료 안내 보기", self._show_shutdown_notice),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("🧹 메모리 최적화 지금 실행", self._run_memory_optimize),
             pystray.MenuItem(

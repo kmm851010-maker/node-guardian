@@ -1,10 +1,8 @@
 import time
 import logging
-import os
 import sys
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from dotenv import load_dotenv
 
 KST = timezone(timedelta(hours=9))
 
@@ -18,9 +16,8 @@ from src.detectors.reboot_detector import check_reboot
 from src.detectors.process_detector import get_node_status
 from src.detectors.port_detector import get_port_status
 from src.notifier.telegram import send_message
-from src.notifier import pilink
 from src.tray import TrayIcon
-from src.setup_wizard import show_update_notice, is_configured, run_setup_wizard
+from src.shutdown_notice import save_notice_file, show_shutdown_notice
 from src.memory_optimizer import optimize_memory
 
 # 로깅 (로컬 전용)
@@ -86,25 +83,8 @@ def _elapsed(since: datetime | None) -> str:
 def main():
     logging.info("Node Guardian 시작")
 
-    # .env 로드 (초기 실행 전)
-    from src.setup_wizard import get_env_path
-    load_dotenv(get_env_path(), override=True)
-
-    # 초기 설정 마법사 (미설정 시)
-    if not is_configured():
-        completed = run_setup_wizard()
-        if not completed:
-            return
-        # 설정 완료 후 .env 재로드
-        load_dotenv(get_env_path(), override=True)
-
-    # 버전 체크 (업데이트 필요 시 팝업 표시 후 계속 실행)
-    update_info = pilink.check_version()
-    if update_info:
-        show_update_notice(
-            required_version=update_info.get('required_version', ''),
-            download_url=update_info.get('download_url', 'https://github.com/kmm851010-maker/node-guardian/releases/latest'),
-        )
+    save_notice_file()
+    show_shutdown_notice()
 
     # 트레이 아이콘 시작
     def _toggle_memory_optimize():
@@ -122,7 +102,6 @@ def main():
     tray.set_status("unknown", "시작 중...")
 
     send_message("🟢 Node Guardian 가동 시작")
-    pilink.send_event("startup", "info", "Node Guardian 가동 시작")
 
     # 1. 재부팅 감지 (시작 시 1회)
     rebooted, boot_time = check_reboot()
@@ -162,7 +141,6 @@ def main():
                         )
                     state.last_process_alert_time = now
                     send_message(msg)
-                    pilink.send_event("process_critical", "critical", msg, {"processes": critical_down})
                     logging.warning(f"CRITICAL: {critical_down}")
 
             elif proc_status == "warning":
@@ -190,13 +168,11 @@ def main():
                         )
                     state.last_process_alert_time = now
                     send_message(msg)
-                    pilink.send_event("process_warning", "warning", msg, {"processes": warning_down})
                     logging.warning(f"WARNING: {warning_down}")
 
             else:  # healthy
                 if state.process_status != "healthy":
                     send_message("✅ <b>프로세스 정상 복구</b>")
-                    pilink.send_event("process_recovery", "recovery", "프로세스 정상 복구")
                     logging.info("프로세스 복구")
                 state.process_status = "healthy"
                 state.critical_fail_count = 0
@@ -205,7 +181,7 @@ def main():
                 state.process_down_since = None
 
             # === Layer 3: 포트 ===
-            port_stat, closed, all_ports = get_port_status()
+            port_stat, closed, _ = get_port_status()
 
             if port_stat == "critical":
                 state.port_fail_duration += CHECK_INTERVAL
@@ -231,13 +207,11 @@ def main():
                         )
                     state.last_port_alert_time = now
                     send_message(msg)
-                    pilink.send_event("port_critical", "critical", msg, {"closed_ports": closed, "port_detail": all_ports})
                     logging.warning(f"PORT CRITICAL: {closed}")
 
             else:  # healthy (하나 이상 포트 열림)
                 if state.port_status != "healthy":
                     send_message("✅ <b>포트 정상 복구</b>")
-                    pilink.send_event("port_recovery", "recovery", "포트 정상 복구", {"port_detail": all_ports})
                     logging.info("포트 복구")
                 state.port_status = "healthy"
                 state.port_fail_duration = 0
@@ -258,14 +232,6 @@ def main():
             elif state.port_status == "partial":
                 detail_parts.append(f"포트 일부 차단: {closed}")
             tray.set_status(overall, " | ".join(detail_parts))
-
-            # 하트비트: 2.5분(5루프)마다 last_seen 갱신 (events 테이블엔 저장 안 됨)
-            if not hasattr(state, '_heartbeat_count'):
-                state._heartbeat_count = 0
-            state._heartbeat_count += 1
-            if state._heartbeat_count >= 5:
-                pilink.send_event("heartbeat", "info", "heartbeat")
-                state._heartbeat_count = 0
 
             # 메모리 최적화: MEMORY_OPTIMIZE_INTERVAL 주기마다 실행
             if not hasattr(state, '_memory_loop_count'):

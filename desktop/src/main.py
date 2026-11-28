@@ -16,7 +16,7 @@ else:
 
 from src.detectors.reboot_detector import check_reboot
 from src.detectors.process_detector import get_node_status
-from src.detectors.port_detector import get_port_status, check_ports
+from src.detectors.port_detector import get_port_status
 from src.notifier.telegram import send_message
 from src.notifier import pilink
 from src.tray import TrayIcon
@@ -205,8 +205,7 @@ def main():
                 state.process_down_since = None
 
             # === Layer 3: 포트 ===
-            port_stat, closed = get_port_status()
-            all_ports = check_ports()  # {31400: True/False, ...}
+            port_stat, closed, all_ports = get_port_status()
 
             if port_stat == "critical":
                 state.port_fail_duration += CHECK_INTERVAL
@@ -260,11 +259,11 @@ def main():
                 detail_parts.append(f"포트 일부 차단: {closed}")
             tray.set_status(overall, " | ".join(detail_parts))
 
-            # 하트비트: 5분(10루프)마다 last_seen 갱신 (events 테이블엔 저장 안 됨)
+            # 하트비트: 2.5분(5루프)마다 last_seen 갱신 (events 테이블엔 저장 안 됨)
             if not hasattr(state, '_heartbeat_count'):
                 state._heartbeat_count = 0
             state._heartbeat_count += 1
-            if state._heartbeat_count >= 10:
+            if state._heartbeat_count >= 5:
                 pilink.send_event("heartbeat", "info", "heartbeat")
                 state._heartbeat_count = 0
 
